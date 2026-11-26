@@ -16,3 +16,6 @@ dotnet new console -n  Level1_Naive
 
 dotnet add Level1_Naive/Level1_Naive.csproj reference Shared/Shared.csproj
 dotnet run --project Level1_Naive
+
+
+dotnet add Level2_Stream/Level2_Stream.csproj reference Shared/Shared.csproj
