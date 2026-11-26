@@ -1,0 +1,95 @@
+Files
+bin/
+
+
+# ==============================
+# .NET Build Outputs
+# ==============================
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+# ==============================
+# Visual Studio
+# ==============================
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.rsuser
+*.cache
+
+# ==============================
+# Visual Studio Code
+# ==============================
+.vscode/
+
+# ==============================
+# JetBrains Rider
+# ==============================
+.idea/
+*.sln.iml
+
+# ==============================
+# NuGet
+# ==============================
+*.nupkg
+*.snupkg
+**/[Pp]ackages/*
+!**/[Pp]ackages/build/
+
+# ==============================
+# .NET Generated Files
+# ==============================
+project.lock.json
+project.fragment.lock.json
+artifacts/
+TestResults/
+
+# ==============================
+# Publish Outputs
+# ==============================
+publish/
+out/
+
+# ==============================
+# Coverage Reports
+# ==============================
+coverage/
+coverage.*
+*.coverage
+*.coveragexml
+
+# ==============================
+# Temporary Files
+# ==============================
+*.tmp
+*.temp
+*.bak
+*.log
+*.swp
+*~
+
+# ==============================
+# OS Files
+# ==============================
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ==============================
+# Benchmark Output
+# ==============================
+benchmark-results/
+BenchmarkDotNet.Artifacts/
+
+# ==============================
+# Environment / Secrets
+# ==============================
+.env
+.env.*
+!.env.example
+secrets.json
+appsettings.*.local.json

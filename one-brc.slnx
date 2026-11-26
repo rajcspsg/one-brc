@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Benchmarks/Benchmarks.csproj" />
+  <Project Path="DataGenerator/DataGenerator.csproj" />
+  <Project Path="Shared/Shared.csproj" />
+  <Project Path="Level1_Naive/Level1_Naive.csproj" />
+  <Project Path="Level2_Stream/Level2_Stream.csproj" />
+</Solution>
