@@ -1,5 +1,4 @@
-﻿
-namespace Shared;
+﻿namespace Shared;
 
 using System;
 using System.IO;
@@ -10,7 +9,7 @@ public static class GlobalConstants
 
     public const string FilePath = "./Files/measurements.txt";
 
-    public const int ExpectedStationCount = 415;
+    public const int ExpectedStationCount = 10_000;
 }
 
 public static class ResultLogger
@@ -129,6 +128,15 @@ public class StationStats {
         Count++;
     }
 
+    public void Merge(StationStats other) {
+        if (other.Min < Min)
+            Min = other.Min;
+        if (other.Max > Max)
+            Max = other.Max;
+
+        Sum += other.Sum;
+        Count+= other.Count;
+    }
     public override string ToString () =>
         $"{Min:F1} / {Mean:F1} / {Max:F1}";
 }
