@@ -140,3 +140,69 @@ public class StationStats {
     public override string ToString () =>
         $"{Min:F1} / {Mean:F1} / {Max:F1}";
 }
+
+
+public struct StationStatsStruct
+{
+    public double Min;
+    public double Max;
+    public double Sum;
+    public long Count;
+
+
+    public static StationStatsStruct Create() => new()
+    {
+        Min = double.MaxValue,
+        Max = double.MinValue,
+        Sum = 0,
+        Count = 0
+    };
+
+    public readonly double Mean => Count > 0 ? Sum / Count : 0;
+    
+    public void Update(double temp)
+    {
+        if (Count == 0)
+        {
+            Min = temp;
+            Max = temp;
+        }
+        else
+        {
+            if (temp < Min)
+                Min = temp;
+
+            if (temp > Max)
+                Max = temp;
+        }
+
+        Sum += temp;
+        Count++;
+    }
+
+    public void Merge(StationStatsStruct other)
+    {
+        if (other.Count == 0)
+            return;
+
+        if (Count == 0)
+        {
+            Min = other.Min;
+            Max = other.Max;
+        }
+        else
+        {
+            if (other.Min < Min)
+                Min = other.Min;
+
+            if (other.Max > Max)
+                Max = other.Max;
+        }
+
+        Sum += other.Sum;
+        Count += other.Count;
+    }
+
+    public override string ToString() =>
+        $"{Min:F1} / {Mean:F1} / {Max:F1}";
+}

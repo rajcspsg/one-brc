@@ -19,6 +19,9 @@
           pkgs = import nixpkgs {
                    inherit system;
                   config.allowUnfree = true;
+                  config.permittedInsecurePackages = [
+                        "rider-2026.2.4"
+                      ];
           };
           dotnetSdk = pkgs.dotnetCorePackages.sdk_11_0;
         in

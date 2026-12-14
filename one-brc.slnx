@@ -5,4 +5,5 @@
   <Project Path="Level1_Naive/Level1_Naive.csproj" />
   <Project Path="Level2_Stream/Level2_Stream.csproj" />
   <Project Path="Level3_Parallel/Level3_Parallel.csproj" />
+  <Project Path="Level4_MemoryMapped/Level4_MemoryMapped.csproj" />
 </Solution>
