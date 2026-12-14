@@ -1,44 +1,53 @@
-﻿using Shared;
+﻿
+using Shared;
 using System.Diagnostics;
 using System.IO.MemoryMappedFiles;
 using System.Text;
 
-Console.WriteLine("=========Level4 MemoryMapped Stream implementation=============");
+Console.WriteLine("========= Level 4 MemoryMapped Stream Implementation =========");
 Console.WriteLine($"File: {GlobalConstants.FilePath}");
 Console.WriteLine();
 
-// Verify file exists
 if (!File.Exists(GlobalConstants.FilePath))
 {
     Console.WriteLine($"Error: File Not Found at {GlobalConstants.FilePath}");
     return;
 }
 
-// Force Garbage Collection before measurement
+// Force GC before measurement
 GC.Collect();
 GC.WaitForPendingFinalizers();
 GC.Collect();
 
-var stopWatch = Stopwatch.StartNew();
+var stopwatch = Stopwatch.StartNew();
 
 var threadCount = Environment.ProcessorCount;
 
-var threadLocalResults = new Dictionary<int, (string name, StationStatsStruct stats)>[threadCount];
+var threadLocalResults =
+    new Dictionary<int, (string name, StationStatsStruct stats)>[threadCount];
 
 var lineCounters = new long[threadCount];
+
 using var fs = new FileStream(
     GlobalConstants.FilePath,
     FileMode.Open,
-    FileAccess.Read);
+    FileAccess.Read,
+    FileShare.Read);
 
 long fileSize = fs.Length;
 
 using var mmf = MemoryMappedFile.CreateFromFile(
-    fs, null, 0,
+    fs,
+    null,
+    0,
     MemoryMappedFileAccess.Read,
     HandleInheritability.None,
     true);
-using var accessor = mmf.CreateViewAccessor(0, fileSize, MemoryMappedFileAccess.Read);
+
+using var accessor = mmf.CreateViewAccessor(
+    0,
+    fileSize,
+    MemoryMappedFileAccess.Read);
 
 unsafe
 {
@@ -48,90 +57,144 @@ unsafe
 
     try
     {
+        // Account for the accessor's view offset.
+        basePtr += accessor.PointerOffset;
+
         long dataStart = 0;
 
-        if (fileSize >= 3 && basePtr[0] == 0xEF && basePtr[1] == 0xBB && basePtr[2] == 0xBF)
+        // Skip UTF-8 BOM
+        if (fileSize >= 3 &&
+            basePtr[0] == 0xEF &&
+            basePtr[1] == 0xBB &&
+            basePtr[2] == 0xBF)
         {
             dataStart = 3;
         }
 
         var dataSize = fileSize - dataStart;
+
         var chunkSize = dataSize / threadCount;
+
         Parallel.For(0, threadCount, threadIndex =>
         {
-            // calculate the chunk boundaries (relative to date start)
-            var startPos = dataStart + (threadIndex * chunkSize);
-            var endPos = (threadIndex == threadCount - 1) ? fileSize : dataStart + ((threadIndex + 1) * chunkSize);
+            long startPos = dataStart + threadIndex * chunkSize;
 
-            if (startPos > dataStart)
+            long endPos = threadIndex == threadCount - 1
+                ? fileSize
+                : dataStart + (threadIndex + 1) * chunkSize;
+
+            // Align start position to the beginning of a line.
+            if (threadIndex > 0)
             {
-                while (startPos > fileSize && basePtr[startPos -1] != '\n')
+                while (startPos < fileSize &&
+                       basePtr[startPos - 1] != '\n')
                 {
                     startPos++;
                 }
             }
 
-            if (endPos < fileSize && threadIndex < threadCount - 1)
+            // Extend end position to the end of a line.
+            if (threadIndex < threadCount - 1)
             {
-                while (endPos < fileSize && basePtr[endPos - 1] != '\n')
+                while (endPos < fileSize &&
+                       basePtr[endPos - 1] != '\n')
                 {
                     endPos++;
                 }
             }
 
-            var localStats = new Dictionary<int, (string name, StationStatsStruct stats)>();
-            long localLineCount = 0;
-            var pos = startPos;
+            var localStats =
+                new Dictionary<int, (string name, StationStatsStruct stats)>(
+                    GlobalConstants.ExpectedStationCount);
 
+            long localLineCount = 0;
+
+            long pos = startPos;
 
             while (pos < endPos)
             {
-                var semicolonPos = pos;
-                while (semicolonPos < endPos && basePtr[semicolonPos] != '\n')
+                // Find semicolon separator.
+                long semicolonPos = pos;
+
+                while (semicolonPos < endPos &&
+                       basePtr[semicolonPos] != ';')
                 {
                     semicolonPos++;
                 }
-                if (semicolonPos > endPos) break;
 
-                // find the newline Pos
+                if (semicolonPos >= endPos)
+                    break;
 
-                var newLinePos = semicolonPos + 1;
-                while (newLinePos < endPos && basePtr[newLinePos] != '\n')
+                // Find newline.
+                long newLinePos = semicolonPos + 1;
+
+                while (newLinePos < endPos &&
+                       basePtr[newLinePos] != '\n')
                 {
                     newLinePos++;
                 }
 
-                if (newLinePos > endPos && threadIndex < threadCount - 1) break;
+                // Determine temperature length.
+                int tempLen = (int)(
+                    newLinePos - semicolonPos - 1);
 
-                var nameSpan = new ReadOnlySpan<byte>(basePtr + pos, (int)(semicolonPos - pos));
-
-                var hash = ComputeHash(nameSpan);
-
-                // parse the temp Length
-
-                var tempLen = (int)(newLinePos - semicolonPos -1);
-
-                // Handle \r \n endings
-                if(tempLen > 0 && newLinePos > 0 && basePtr[newLinePos -1] == '\r') {
+                // Remove carriage return for CRLF.
+                if (tempLen > 0 &&
+                    basePtr[newLinePos - 1] == '\r')
+                {
                     tempLen--;
                 }
 
-                var tempSpan = new ReadOnlySpan<byte>(basePtr + semicolonPos + 1, tempLen);
-                var temperature = ParseTemperature(tempSpan);
+                var nameSpan = new ReadOnlySpan<byte>(
+                    basePtr + pos,
+                    (int)(semicolonPos - pos));
 
-                if(localStats.TryGetValue(hash, out var entry)) {
-                    entry.stats.Update(temperature);
-                } else {
+                var tempSpan = new ReadOnlySpan<byte>(
+                    basePtr + semicolonPos + 1,
+                    tempLen);
+
+                // Calculate station hash.
+                int hash = ComputeHash(nameSpan);
+
+                // Parse temperature.
+                double temperature = ParseTemperature(tempSpan);
+
+                if (localStats.TryGetValue(hash, out var entry))
+                {
+                    // IMPORTANT:
+                    // Verify actual station name to avoid hash collisions.
+                    if (entry.name.AsSpan().SequenceEqual(
+                        Encoding.UTF8.GetString(nameSpan)))
+                    {
+                        entry.stats.Update(temperature);
+                        localStats[hash] = entry;
+                    }
+                    else
+                    {
+                        throw new InvalidOperationException(
+                            "Station hash collision detected. " +
+                            "Use a collision-safe dictionary key.");
+                    }
+                }
+                else
+                {
                     string name = Encoding.UTF8.GetString(nameSpan);
-                    // new span
+
                     var stats = StationStatsStruct.Create();
+
                     stats.Update(temperature);
+
                     localStats[hash] = (name, stats);
                 }
+
                 localLineCount++;
+
+                // Move to the next line.
                 pos = newLinePos + 1;
             }
+
             threadLocalResults[threadIndex] = localStats;
+
             lineCounters[threadIndex] = localLineCount;
         });
     }
@@ -139,108 +202,139 @@ unsafe
     {
         accessor.SafeMemoryMappedViewHandle.ReleasePointer();
     }
-
 }
 
+// Merge results from all threads.
+var finalResults =
+    new Dictionary<string, StationStatsStruct>(
+        GlobalConstants.ExpectedStationCount);
 
-var finalResults = new Dictionary<string, StationStatsStruct>(GlobalConstants.ExpectedStationCount);
-foreach(var localStats in threadLocalResults)
+foreach (var localStats in threadLocalResults)
 {
-    if (localStats == null) continue;
+    if (localStats == null)
+        continue;
 
-    foreach(var (_, (name, stats)) in localStats)
+    foreach (var (_, (name, stats)) in localStats)
     {
-        if(finalResults.TryGetValue(name, out var existingStats))
+        if (finalResults.TryGetValue(name, out var existingStats))
         {
-            existingStats.Merge(in stats);
+            existingStats.Merge(stats);
             finalResults[name] = existingStats;
-        } else {
+        }
+        else
+        {
             finalResults[name] = stats;
         }
     }
 }
+
 var totalLines = lineCounters.Sum();
 
-// Format output
+// Sort results.
 var sortedResults = finalResults
     .OrderBy(kvp => kvp.Key)
     .ToList();
 
+// Format output.
 var output = ResultLogger.FormatOutput(sortedResults);
+
 Console.WriteLine(output);
 
 Console.WriteLine();
 Console.WriteLine($"Processed {totalLines:N0} rows");
 Console.WriteLine($"Found {finalResults.Count:N0} unique Stations");
-Console.WriteLine($"Elapsed: {stopWatch.Elapsed}");
+Console.WriteLine($"Elapsed: {stopwatch.Elapsed}");
 
-// Save results to file
+// Save results.
 ResultLogger.SaveResult(
-    projectName: "Level3_Parallel",
+    projectName: "Level4_MemoryMapped",
     output: output,
-    elapsed: stopWatch.Elapsed,
+    elapsed: stopwatch.Elapsed,
     rowCount: totalLines,
-    stationCount: finalResults.Count
-);
+    stationCount: finalResults.Count);
 
-// Memory info
-
+// Memory statistics.
 Console.WriteLine();
 Console.WriteLine("Memory Statistics");
-Console.WriteLine($"Working Set: {Environment.WorkingSet / 1024 / 1024:N0} MB");
-Console.WriteLine($" GC Total Memory : {GC.GetTotalMemory(false) / 1024 / 1024:N0} MB");
-var gen0Collections = GC.CollectionCount(0);
-var gen1Collections = GC.CollectionCount(1);
-var gen2Collections = GC.CollectionCount(2);
-Console.WriteLine($"Gen0 Collections: {gen0Collections}");
-Console.WriteLine($"Gen1 Collections: {gen1Collections}");
-Console.WriteLine($"Gen2 Collections: {gen2Collections}");
 
-static double ParseTemperature(ReadOnlySpan<byte> span) {
-    if(span.Length > 0 && span[^1] == '\r') {
-        span = span[..^1];
-    }
+Console.WriteLine(
+    $"Working Set: {Environment.WorkingSet / 1024 / 1024:N0} MB");
 
-    var negative = false;
-    var index = 0;
+Console.WriteLine(
+    $"GC Total Memory: {GC.GetTotalMemory(false) / 1024 / 1024:N0} MB");
 
-    // check for negative sign
-    if (span[0] == '-')
+Console.WriteLine(
+    $"Gen0 Collections: {GC.CollectionCount(0)}");
+
+Console.WriteLine(
+    $"Gen1 Collections: {GC.CollectionCount(1)}");
+
+Console.WriteLine(
+    $"Gen2 Collections: {GC.CollectionCount(2)}");
+
+// Temperature parser.
+static double ParseTemperature(ReadOnlySpan<byte> span)
+{
+    if (span.IsEmpty)
+        throw new FormatException("Empty temperature.");
+
+    bool negative = false;
+
+    int index = 0;
+
+    if (span[index] == '-')
     {
         negative = true;
-        index = 1;
+        index++;
     }
 
-    double result = 0;
-    var decimalFound = false;
-    var decimalPlace = 0.1;
-    while(index < span.Length) {
-        var c = span[index];
-        if (c == '.') {
+    int result = 0;
+    int decimalMultiplier = 1;
+
+    bool decimalFound = false;
+
+    while (index < span.Length)
+    {
+        byte c = span[index++];
+
+        if (c == '.')
+        {
+            if (decimalFound)
+                throw new FormatException("Invalid temperature.");
+
             decimalFound = true;
-            int digit = c - '0';
-
-            if(decimalFound) {
-                result += digit * decimalPlace;
-                decimalPlace *= 0.1;
-            } else {
-                result = (result * 10) + digit;
-            }
+            continue;
         }
+
+        int digit = c - '0';
+
+        if (digit < 0 || digit > 9)
+            throw new FormatException("Invalid temperature.");
+
+        result = result * 10 + digit;
+
+        if (decimalFound)
+            decimalMultiplier *= 10;
     }
-    return negative? -result: result;
+
+    double temperature = (double)result / decimalMultiplier;
+
+    return negative ? -temperature : temperature;
 }
 
+// FNV-1a hash.
 static int ComputeHash(ReadOnlySpan<byte> span)
 {
     unchecked
     {
-        var hash = unchecked((int)2166136261);
-        foreach (var b in span)
+        int hash = (int)2166136261;
+
+        foreach (byte b in span)
         {
-            hash   ^= b;
+            hash ^= b;
             hash *= 16777619;
         }
+
         return hash;
     }
 }
